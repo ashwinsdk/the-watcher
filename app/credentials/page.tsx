@@ -1,10 +1,21 @@
 'use client'
 
-import { useRef, useState, FormEvent } from 'react'
+import { Suspense, useEffect, useRef, useState, FormEvent } from 'react'
+import { useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { AnchorProgress } from '@/components/credentials/AnchorProgress'
+import { useFormStorage } from '@/lib/hooks/useFormStorage'
+
+export default function CredentialsPage() {
+  return (
+    <Suspense fallback={<div className="font-mono text-xs text-watcher-muted">LOADING…</div>}>
+      <CredentialsPageInner />
+    </Suspense>
+  )
+}
 
 interface IssueResult {
   credentialId: string
@@ -15,24 +26,71 @@ interface IssueResult {
   anchorError: string | null
 }
 
-const INITIAL_FORM = {
+interface IssueForm {
+  reviewerEmail: string
+  reviewerName: string
+  journalId: string
+  field: string
+  quality: 'high' | 'acceptable' | 'poor'
+  turnaroundDays: string
+  // Carries provenance back to the audit log when set
+  fromVerificationId: string
+}
+
+const DEFAULTS: IssueForm = {
   reviewerEmail: '',
   reviewerName: '',
   journalId: '',
   field: '',
-  quality: 'high' as 'high' | 'acceptable' | 'poor',
-  turnaroundDays: '14'
+  quality: 'high',
+  turnaroundDays: '14',
+  fromVerificationId: ''
 }
 
-export default function CredentialsPage() {
-  const [form, setForm] = useState(INITIAL_FORM)
-  const [loading, setLoading] = useState(false)
-  const [result, setResult] = useState<IssueResult | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const inFlight = useRef(false)
+function CredentialsPageInner() {
+  const search = useSearchParams()
+  const fromId = search.get('from') || null
 
-  function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
-    setForm(prev => ({ ...prev, [key]: value }))
+  const [form, setForm, clearForm] = useFormStorage<IssueForm>(
+    'tw-credentials-form',
+    DEFAULTS
+  )
+  const [loading, setLoading] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<IssueResult | null>(null)
+  const [prefilling, setPrefilling] = useState<string | null>(null)
+  const inFlight = useRef(false)
+  const prefilledRef = useRef<string | null>(null)
+
+  // Pre-fill from a verification when ?from=<id> is present.
+  useEffect(() => {
+    if (!fromId) return
+    if (prefilledRef.current === fromId) return
+    prefilledRef.current = fromId
+    setPrefilling(fromId)
+    fetch(`/api/verifications/${fromId}`, { credentials: 'include' })
+      .then(async res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const body = await res.json()
+        const v = body.data
+        setForm(prev => ({
+          ...prev,
+          reviewerEmail: v.reviewer_email || prev.reviewerEmail,
+          reviewerName: v.reviewer_name || prev.reviewerName,
+          journalId: v.journal_id || prev.journalId,
+          field: v.claimed_field || prev.field,
+          fromVerificationId: v.id
+        }))
+      })
+      .catch(err =>
+        setError(err instanceof Error ? err.message : 'Could not load verification')
+      )
+      .finally(() => setPrefilling(null))
+  }, [fromId, setForm])
+
+  function update<K extends keyof IssueForm>(key: K, value: IssueForm[K]) {
+    setForm({ ...form, [key]: value })
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -42,10 +100,12 @@ export default function CredentialsPage() {
     setLoading(true)
     setResult(null)
     setError(null)
+    setAuthError(null)
     try {
       const res = await fetch('/api/credentials', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           reviewerEmail: form.reviewerEmail,
           reviewerName: form.reviewerName,
@@ -55,12 +115,18 @@ export default function CredentialsPage() {
           turnaroundDays: parseInt(form.turnaroundDays, 10) || 0
         })
       })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.message || `Issue failed (HTTP ${res.status})`)
+      const body = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        setAuthError(
+          body.message || 'Publisher login required to issue credentials.'
+        )
+        return
       }
-      const json = await res.json()
-      setResult(json.data)
+      if (!res.ok) {
+        throw new Error(body.message || `HTTP ${res.status}`)
+      }
+      setResult(body.data)
+      clearForm()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error')
     } finally {
@@ -70,9 +136,10 @@ export default function CredentialsPage() {
   }
 
   function reset() {
-    setForm(INITIAL_FORM)
+    clearForm()
     setResult(null)
     setError(null)
+    setAuthError(null)
   }
 
   const showProgress = !!result
@@ -82,6 +149,48 @@ export default function CredentialsPage() {
       <SectionHeader subtitle="Sign a verified review credential and anchor its hash on Sepolia.">
         CREDENTIAL ISSUANCE
       </SectionHeader>
+
+      {fromId && form.fromVerificationId && (
+        <div className="border-2 border-watcher-low bg-watcher-surface p-4 flex items-center justify-between gap-4 flex-wrap">
+          <div className="font-mono text-xs">
+            <span className="text-watcher-muted">PRE-FILLED FROM VERIFICATION / </span>
+            <Link
+              href={`/verifications/${form.fromVerificationId}`}
+              className="text-watcher-low hover:underline"
+            >
+              {form.fromVerificationId}
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={reset}
+            className="font-mono text-xs uppercase tracking-[0.15em] text-watcher-muted hover:text-watcher-critical"
+          >
+            CLEAR &amp; START OVER
+          </button>
+        </div>
+      )}
+
+      {prefilling && (
+        <div className="border-2 border-watcher-border bg-watcher-surface p-4 font-mono text-xs text-watcher-muted">
+          LOADING VERIFICATION {prefilling}…
+        </div>
+      )}
+
+      {authError && (
+        <div className="border-2 border-watcher-critical bg-black p-5 space-y-3">
+          <div className="font-mono text-xs uppercase tracking-[0.15em] text-watcher-critical">
+            AUTHENTICATION REQUIRED
+          </div>
+          <div className="text-sm text-white">{authError}</div>
+          <Link
+            href={`/login?next=${encodeURIComponent(`/credentials${fromId ? `?from=${fromId}` : ''}`)}`}
+            className="inline-block font-mono text-xs uppercase tracking-[0.15em] text-white border-2 border-white px-4 py-2 hover:bg-white hover:text-black"
+          >
+            LOG IN TO CONTINUE &rarr;
+          </Link>
+        </div>
+      )}
 
       {!showProgress && (
         <form
@@ -108,7 +217,7 @@ export default function CredentialsPage() {
             label="Journal ID"
             value={form.journalId}
             onChange={e => update('journalId', e.target.value)}
-            placeholder="J-COMP-SCI-001"
+            placeholder="J-COMP-SCI-001 or journal name"
             required
             disabled={loading}
           />
@@ -147,16 +256,19 @@ export default function CredentialsPage() {
             required
             disabled={loading}
           />
-          <div className="lg:col-span-2 pt-4 border-t-2 border-watcher-border">
-            <Button
-              type="submit"
-              disabled={loading}
-              fullWidth
-              aria-busy={loading}
-            >
+          <div className="lg:col-span-2 pt-4 border-t-2 border-watcher-border space-y-2">
+            <Button type="submit" disabled={loading} fullWidth aria-busy={loading}>
               {loading ? 'BROADCASTING. PLEASE WAIT...' : 'SIGN AND ANCHOR'}
             </Button>
-            <p className="mt-2 font-mono text-xs text-watcher-muted text-center">
+            <button
+              type="button"
+              onClick={reset}
+              disabled={loading}
+              className="block w-full font-mono text-xs uppercase tracking-[0.15em] text-watcher-muted hover:text-white py-2 disabled:opacity-50"
+            >
+              Clear form &middot; values are saved automatically across reloads
+            </button>
+            <p className="font-mono text-xs text-watcher-muted text-center">
               The button locks once submitted. Sepolia confirmation typically takes 12–30 seconds.
             </p>
           </div>
@@ -178,13 +290,18 @@ export default function CredentialsPage() {
               stored={true}
               anchorError={result.anchorError}
             />
-            <div className="flex gap-3">
+            <div className="flex gap-3 flex-wrap">
               <Button variant="ghost" onClick={reset}>
                 ISSUE ANOTHER
               </Button>
-              <a href="/credentials/history" className="contents">
+              <Link href="/credentials/history">
                 <Button variant="ghost">VIEW HISTORY</Button>
-              </a>
+              </Link>
+              {form.fromVerificationId && (
+                <Link href={`/verifications/${form.fromVerificationId}`}>
+                  <Button variant="ghost">BACK TO VERIFICATION</Button>
+                </Link>
+              )}
             </div>
           </div>
 
@@ -192,18 +309,16 @@ export default function CredentialsPage() {
             <div className="text-xs font-bold uppercase tracking-[0.15em] text-watcher-muted mb-2">
               CREDENTIAL ARTIFACT
             </div>
-            <Field label="ID" value={result.credentialId} mono />
-            <Field label="PUBLISHER" value={result.publisherId} mono />
-            <Field label="HASH" value={result.contentHash} mono truncate />
+            <Field label="ID" value={result.credentialId} />
+            <Field label="PUBLISHER" value={result.publisherId} />
+            <Field label="HASH" value={result.contentHash} truncate />
             <Field
               label="SIGNATURE"
               value={result.signature.slice(0, 64) + '…'}
-              mono
             />
             <Field
               label="TX HASH"
               value={result.txHash || 'OFF-CHAIN ONLY'}
-              mono
               truncate
             />
           </div>
@@ -220,7 +335,6 @@ function Field({
 }: {
   label: string
   value: string
-  mono?: boolean
   truncate?: boolean
 }) {
   return (

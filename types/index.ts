@@ -40,6 +40,7 @@ export interface RiskReport {
 export interface VerificationRequest {
   reviewer_email: string
   reviewer_name: string
+  reviewer_orcid?: string
   claimed_field: string
   claimed_institution?: string
   author_name: string
@@ -48,8 +49,32 @@ export interface VerificationRequest {
   paper_title?: string
 }
 
+export type EditorDecision = 'INVITED' | 'DISCLOSED' | 'DECLINED'
+
+export interface ScoringFactor {
+  name: string
+  description: string
+  weight: number
+  score: number
+  triggered: boolean
+}
+
+export interface DataSourceTrace {
+  openalex_used: boolean
+  scholar_fallback_used: boolean
+  orcid_resolved: boolean
+  orcid_verified: boolean
+  whois_used: boolean
+  retraction_watch_hits: number
+  retracted_works_count: number
+  ai_text_likelihood: number
+  prescreen_quick_flags: string[]
+  scorer_version: string
+}
+
 export interface VerificationResult {
   request_id: string
+  verification_id?: string | null
   verified_at: string
   risk_score: number
   risk_level: RiskLevel
@@ -60,6 +85,13 @@ export interface VerificationResult {
     credentials_found: number
     blockchain_verified: boolean
   }
+  scoring_factors?: ScoringFactor[]
+  prescreen_flags?: string[]
+  data_source_trace?: DataSourceTrace
+  scorer_version?: string
+  share_token?: string | null
+  previous_score?: number | null
+  previous_at?: string | null
   processing_time_ms: number
 }
 

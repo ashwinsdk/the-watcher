@@ -11,7 +11,8 @@
     "compile": "hardhat compile",
     "deploy:contract": "hardhat run contracts/scripts/deploy.js --network sepolia",
     "db:migrate": "psql -U postgres -d the_watcher -f db/schema.sql",
-    "keys:generate": "node scripts/generate-keypair.js"
+    "keys:generate": "node scripts/generate-keypair.js",
+    "validate": "node tests/run-validation.js"
   },
   "dependencies": {
     "d3": "^7.9.0",

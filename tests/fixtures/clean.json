@@ -1,0 +1,105 @@
+[
+  {
+    "label": "well-published-cs-researcher",
+    "input": {
+      "reviewer_email": "hinton@cs.toronto.edu",
+      "reviewer_name": "Geoffrey Hinton",
+      "claimed_field": "Computer Science",
+      "claimed_institution": "University of Toronto",
+      "author_name": "John Smith",
+      "author_institution": "MIT"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "well-published-bio-researcher",
+    "input": {
+      "reviewer_email": "jennifer.doudna@berkeley.edu",
+      "reviewer_name": "Jennifer Doudna",
+      "claimed_field": "Molecular Biology",
+      "author_name": "Maria Garcia"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "long-tenure-physics",
+    "input": {
+      "reviewer_email": "edward.witten@ias.edu",
+      "reviewer_name": "Edward Witten",
+      "claimed_field": "Physics",
+      "author_name": "Alex Kim"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "with-orcid-binding",
+    "input": {
+      "reviewer_email": "stephen.hawking@cam.ac.uk",
+      "reviewer_name": "Stephen Hawking",
+      "reviewer_orcid": "0000-0002-1825-0097",
+      "claimed_field": "Physics",
+      "author_name": "Lisa Park"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW", "MEDIUM"] }
+  },
+  {
+    "label": "institutional-domain-no-relationship",
+    "input": {
+      "reviewer_email": "fake-but-clean@stanford.edu",
+      "reviewer_name": "Daphne Koller",
+      "claimed_field": "Computer Science",
+      "author_name": "Yoshua Bengio"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "minor-name",
+    "input": {
+      "reviewer_email": "andrew.ng@stanford.edu",
+      "reviewer_name": "Andrew Ng",
+      "claimed_field": "Machine Learning",
+      "author_name": "Michael Jordan"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "bio-prof-uk",
+    "input": {
+      "reviewer_email": "richard.dawkins@ox.ac.uk",
+      "reviewer_name": "Richard Dawkins",
+      "claimed_field": "Evolutionary Biology",
+      "author_name": "Sam Patel"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "well-cited-math",
+    "input": {
+      "reviewer_email": "terence.tao@math.ucla.edu",
+      "reviewer_name": "Terence Tao",
+      "claimed_field": "Mathematics",
+      "author_name": "Anna Müller"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "chemistry-prof",
+    "input": {
+      "reviewer_email": "frances.arnold@caltech.edu",
+      "reviewer_name": "Frances Arnold",
+      "claimed_field": "Chemistry",
+      "author_name": "Karen Lee"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  },
+  {
+    "label": "ai-prof",
+    "input": {
+      "reviewer_email": "fei.fei.li@stanford.edu",
+      "reviewer_name": "Fei-Fei Li",
+      "claimed_field": "Computer Vision",
+      "author_name": "Hiroshi Tanaka"
+    },
+    "expected": { "level_in": ["CLEAR", "LOW"] }
+  }
+]

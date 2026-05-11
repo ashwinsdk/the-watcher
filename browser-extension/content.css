@@ -1,0 +1,62 @@
+/* The Watcher — content-script overlay
+   Injected on editorial-system pages (ScholarOne, Editorial Manager).
+   Brutalist palette mirroring the main app. */
+
+.tw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 2px solid #888;
+  background: #000;
+  color: #fff;
+  border-radius: 0 !important;
+  cursor: pointer;
+  user-select: none;
+  vertical-align: middle;
+}
+
+.tw-badge.tw-loading { border-color: #fff; color: #fff; }
+.tw-badge.tw-clear   { border-color: #ffffff; color: #ffffff; }
+.tw-badge.tw-low     { border-color: #22c55e; color: #22c55e; }
+.tw-badge.tw-medium  { border-color: #ff8800; color: #ff8800; }
+.tw-badge.tw-high    { border-color: #ff4400; color: #ff4400; }
+.tw-badge.tw-critical{ border-color: #ff0000; color: #ff0000; }
+
+.tw-badge .tw-score {
+  font-weight: 700;
+  margin-left: 4px;
+  padding: 0 4px;
+  background: rgba(255,255,255,0.06);
+}
+
+.tw-badge:hover { background: #111; }
+
+.tw-tooltip {
+  position: absolute;
+  z-index: 2147483647;
+  background: #000;
+  color: #fff;
+  border: 2px solid #fff;
+  padding: 12px 16px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  max-width: 320px;
+  border-radius: 0 !important;
+  box-shadow: none;
+}
+.tw-tooltip h4 {
+  margin: 0 0 6px 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.tw-tooltip ul { margin: 6px 0 0 14px; padding: 0; }
+.tw-tooltip li { margin: 0 0 2px 0; }

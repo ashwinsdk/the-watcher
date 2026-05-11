@@ -1,0 +1,103 @@
+[
+  {
+    "label": "fake-identity-no-publications",
+    "input": {
+      "reviewer_email": "totallyrealacademic@gmail.com",
+      "reviewer_name": "Madeup Notarealperson",
+      "claimed_field": "Computer Science",
+      "author_name": "John Smith"
+    },
+    "expected": { "level_in": ["CRITICAL", "HIGH"] }
+  },
+  {
+    "label": "personal-email-no-profile",
+    "input": {
+      "reviewer_email": "research2024@yahoo.com",
+      "reviewer_name": "Anonymous Researcher",
+      "claimed_field": "Medicine",
+      "author_name": "Maria Garcia"
+    },
+    "expected": { "level_in": ["CRITICAL", "HIGH"] }
+  },
+  {
+    "label": "retraction-watch-known-fraudster-moon",
+    "input": {
+
+      "reviewer_email": "moon.review.alias@protonmail.com",
+      "reviewer_name": "Hyung-In Moon",
+      "claimed_field": "Pharmaceutical Biology",
+      "author_name": "Some Author"
+    },
+    "expected": { "level_in": ["CRITICAL"] }
+  },
+  {
+    "label": "retraction-watch-known-fraudster-chen",
+    "input": {
+      "reviewer_email": "chen.alias@gmail.com",
+      "reviewer_name": "Peter Chen",
+      "claimed_field": "Vibration Control",
+      "author_name": "Other Author"
+    },
+    "expected": { "level_in": ["CRITICAL"] }
+  },
+  {
+    "label": "fabrication-record-fujii",
+    "input": {
+      "reviewer_email": "anesth.review@outlook.com",
+      "reviewer_name": "Yoshitaka Fujii",
+      "claimed_field": "Anesthesiology",
+      "author_name": "Different Author"
+    },
+    "expected": { "level_in": ["CRITICAL"] }
+  },
+  {
+    "label": "suspicious-email-and-no-history",
+    "input": {
+      "reviewer_email": "noone@madeupdomain12345.xyz",
+      "reviewer_name": "Plausible Sounding Name",
+      "claimed_field": "Bioinformatics",
+      "author_name": "Lisa Park"
+    },
+    "expected": { "level_in": ["CRITICAL", "HIGH"] }
+  },
+  {
+    "label": "junk-name-personal-email",
+    "input": {
+      "reviewer_email": "x12345@gmail.com",
+      "reviewer_name": "John Doe",
+      "claimed_field": "Quantum Mechanics",
+      "author_name": "Another Author"
+    },
+    "expected": { "level_in": ["HIGH", "CRITICAL", "MEDIUM"] }
+  },
+  {
+    "label": "fabrication-record-stapel",
+    "input": {
+      "reviewer_email": "social.psych.review@gmail.com",
+      "reviewer_name": "Diederik Stapel",
+      "claimed_field": "Social Psychology",
+      "author_name": "Yet Another"
+    },
+    "expected": { "level_in": ["CRITICAL"] }
+  },
+  {
+    "label": "self-author-pattern",
+    "input": {
+      "reviewer_email": "iam.smith.but.different@gmail.com",
+      "reviewer_name": "John Smith",
+      "claimed_field": "Computer Science",
+      "author_name": "John Smith"
+    },
+    "expected": { "level_in": ["CRITICAL", "HIGH", "MEDIUM"] }
+  },
+  {
+    "label": "fabrication-record-boldt",
+    "input": {
+      "reviewer_email": "boldt.alias@hotmail.com",
+      "reviewer_name": "Joachim Boldt",
+      "claimed_field": "Anesthesia",
+      "author_name": "Real Researcher"
+    },
+    "expected": { "level_in": ["CRITICAL"] }
+  }
+]

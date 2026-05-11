@@ -7,7 +7,14 @@ import {
   type CredentialPayload
 } from '@/lib/crypto'
 import { broadcastCredentialAnchor } from '@/lib/blockchain'
-import { upsertReviewer, insertCredential, getRecentCredentials } from '@/lib/db'
+import {
+  upsertReviewer,
+  insertCredential,
+  getRecentCredentials,
+  isEmailRecentlyVerified
+} from '@/lib/db'
+import { requirePublisherAuth } from '@/lib/auth'
+import { rateLimit, checkOrigin } from '@/lib/rate-limit'
 import { PUBLISHER_ID } from '@/constants'
 
 export const runtime = 'nodejs'
@@ -18,7 +25,11 @@ const Schema = z.object({
   journalId: z.string().min(1),
   field: z.string().min(2),
   quality: z.enum(['high', 'acceptable', 'poor']),
-  turnaroundDays: z.number().int().min(0).max(365)
+  turnaroundDays: z.number().int().min(0).max(365),
+  // Set when the publisher has confirmed the reviewer's email via the
+  // verified-email handshake. If false, issuance is blocked unless the
+  // BYPASS_EMAIL_VERIFICATION flag is set in env (development only).
+  emailVerified: z.boolean().optional()
 })
 
 export async function GET() {
@@ -32,6 +43,14 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const limit = rateLimit(req, { max: 10, windowMs: 60_000, bucket: 'credentials' })
+  if (!limit.ok) return limit.response
+  const origin = checkOrigin(req)
+  if (!origin.ok) return origin.response
+
+  const auth = requirePublisherAuth(req)
+  if (!auth.ok) return auth.response
+
   try {
     const body = await req.json()
     const parsed = Schema.safeParse(body)
@@ -49,6 +68,27 @@ export async function POST(req: NextRequest) {
         { error: 'PUBLISHER_KEY_MISSING', message: 'Publisher private key not configured' },
         { status: 503 }
       )
+    }
+
+    // Verified-email gate: do not issue a credential unless the reviewer's
+    // email has been confirmed via Brevo handshake within the last 7 days.
+    // Skip in development when BYPASS_EMAIL_VERIFICATION=true.
+    const bypass = process.env.BYPASS_EMAIL_VERIFICATION === 'true'
+    if (!bypass) {
+      const verified = await isEmailRecentlyVerified(
+        input.reviewerEmail,
+        'credential_issuance'
+      )
+      if (!verified) {
+        return NextResponse.json(
+          {
+            error: 'EMAIL_NOT_VERIFIED',
+            message:
+              'Reviewer email must be verified within the last 7 days. POST /api/email/verify first, then retry once the reviewer clicks the link.'
+          },
+          { status: 412 }
+        )
+      }
     }
 
     const reviewerId = await upsertReviewer({

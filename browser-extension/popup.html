@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>THE WATCHER</title>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;border-radius:0!important;}
+    html,body{background:#000;color:#fff;font-family:'IBM Plex Mono',ui-monospace,monospace;width:300px;}
+    body{padding:18px;}
+    h1{font-size:16px;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;margin-bottom:4px;}
+    .tag{font-size:9px;color:#888;letter-spacing:0.25em;text-transform:uppercase;margin-bottom:18px;}
+    label{display:block;font-size:10px;color:#888;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:6px;}
+    input{display:block;width:100%;padding:9px;background:#000;border:2px solid #333;color:#fff;font-family:inherit;font-size:12px;outline:none;}
+    input:focus{border-color:#fff;}
+    button{display:block;width:100%;padding:10px;border:2px solid #fff;background:#000;color:#fff;font-family:inherit;font-size:11px;letter-spacing:0.15em;text-transform:uppercase;font-weight:700;cursor:pointer;margin-top:14px;}
+    button:hover{background:#fff;color:#000;}
+    .footer{font-size:9px;color:#666;letter-spacing:0.18em;text-transform:uppercase;margin-top:18px;padding-top:12px;border-top:1px solid #333;}
+    .saved{color:#22c55e;font-size:10px;letter-spacing:0.1em;margin-top:8px;}
+  </style>
+</head>
+<body>
+  <h1>THE WATCHER</h1>
+  <div class="tag">Observe &middot; Analyze &middot; Flag</div>
+
+  <label for="base">Watcher base URL</label>
+  <input id="base" type="url" placeholder="http://localhost:3000" />
+  <button id="save">Save Configuration</button>
+  <div class="saved" id="saved"></div>
+
+  <div class="footer">
+    Reload editorial pages after save.<br>
+    Reviewer rows will gain a risk badge.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

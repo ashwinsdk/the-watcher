@@ -4,24 +4,36 @@ import { useState, FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { SectionHeader } from '@/components/ui/SectionHeader'
+import { useFormStorage } from '@/lib/hooks/useFormStorage'
 import type { VerificationRequest } from '@/types'
 
 interface VerifyFormProps {
   onSubmit: (data: VerificationRequest) => void
   loading: boolean
+  storageKey?: string
 }
 
-export function VerifyForm({ onSubmit, loading }: VerifyFormProps) {
-  const [form, setForm] = useState<VerificationRequest>({
-    reviewer_email: '',
-    reviewer_name: '',
-    claimed_field: '',
-    claimed_institution: '',
-    author_name: '',
-    author_institution: '',
-    journal_name: '',
-    paper_title: ''
-  })
+const DEFAULTS: VerificationRequest = {
+  reviewer_email: '',
+  reviewer_name: '',
+  reviewer_orcid: '',
+  claimed_field: '',
+  claimed_institution: '',
+  author_name: '',
+  author_institution: '',
+  journal_name: '',
+  paper_title: ''
+}
+
+export function VerifyForm({
+  onSubmit,
+  loading,
+  storageKey = 'tw-verify-form'
+}: VerifyFormProps) {
+  const [form, setForm, clearForm] = useFormStorage<VerificationRequest>(
+    storageKey,
+    DEFAULTS
+  )
 
   const [errors, setErrors] = useState<Partial<Record<keyof VerificationRequest, string>>>({})
 
@@ -38,7 +50,7 @@ export function VerifyForm({ onSubmit, loading }: VerifyFormProps) {
   }
 
   function update(key: keyof VerificationRequest, value: string) {
-    setForm(prev => ({ ...prev, [key]: value }))
+    setForm({ ...form, [key]: value })
   }
 
   return (
@@ -77,6 +89,13 @@ export function VerifyForm({ onSubmit, loading }: VerifyFormProps) {
             placeholder="University of ..."
             value={form.claimed_institution || ''}
             onChange={e => update('claimed_institution', e.target.value)}
+            disabled={loading}
+          />
+          <Input
+            label="ORCID iD (optional, hard identity binding)"
+            placeholder="0000-0002-1825-0097"
+            value={form.reviewer_orcid || ''}
+            onChange={e => update('reviewer_orcid', e.target.value)}
             disabled={loading}
           />
         </div>
@@ -127,10 +146,18 @@ export function VerifyForm({ onSubmit, loading }: VerifyFormProps) {
         </div>
       </div>
 
-      <div className="pt-4 border-t-2 border-watcher-border">
+      <div className="pt-4 border-t-2 border-watcher-border space-y-2">
         <Button type="submit" disabled={loading} fullWidth>
           {loading ? 'SCANNING...' : 'INITIATE VERIFICATION'}
         </Button>
+        <button
+          type="button"
+          onClick={() => clearForm()}
+          disabled={loading}
+          className="block w-full font-mono text-xs uppercase tracking-[0.15em] text-watcher-muted hover:text-white py-2 disabled:opacity-50"
+        >
+          Clear form &middot; values are saved automatically across reloads
+        </button>
       </div>
     </form>
   )

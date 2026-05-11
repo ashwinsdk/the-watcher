@@ -1,33 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { randomBytes } from 'crypto'
 import {
   searchAuthorByName,
   getCoauthorCount,
   getMutualCitationCount,
   extractPrimaryField,
-  extractFields,
   checkFieldMatch,
-  estimateYearsActive
+  estimateYearsActive,
+  getAuthorPublications
 } from '@/lib/openalex'
-import { calculateRiskScore } from '@/lib/risk-scorer'
+import { calculateRiskScore, SCORER_VERSION } from '@/lib/risk-scorer'
 import {
   getCredentialsByEmail,
   logVerification,
   upsertReviewer,
-  getPriorFraudFlagCount
+  getPriorFraudFlagCount,
+  getPreviousVerification
 } from '@/lib/db'
 import { verifyCredentialOnChain } from '@/lib/blockchain'
 import { analyzeRisk } from '@/lib/llm'
 import { callGroqPrescreen } from '@/lib/groq'
+import { getOrcidProfile, verifyOrcidBinding, normaliseOrcid } from '@/lib/orcid'
+import { getDomainAge } from '@/lib/whois'
+import { lookupRetractions } from '@/lib/retraction-watch'
+import { detectAiText } from '@/lib/ai-detector'
+import { rateLimit, checkOrigin } from '@/lib/rate-limit'
+import { preflight, withCors } from '@/lib/cors'
 import { CLEAR_THRESHOLD, PERSONAL_EMAIL_DOMAINS, INSTITUTIONAL_TLDS } from '@/constants'
-import type { VerificationResult, RiskReport } from '@/types'
+import type {
+  VerificationResult,
+  RiskReport,
+  DataSourceTrace,
+  ScoringFactor
+} from '@/types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+export async function OPTIONS(req: NextRequest) {
+  return preflight(req)
+}
+
 const RequestSchema = z.object({
   reviewer_email: z.string().email(),
   reviewer_name: z.string().min(2),
+  reviewer_orcid: z.string().optional(),
   claimed_field: z.string().min(2),
   claimed_institution: z.string().optional(),
   author_name: z.string().min(2),
@@ -45,39 +63,58 @@ function detectEmailType(email: string): 'institutional' | 'personal' | 'suspici
   return 'suspicious'
 }
 
-function estimateEmailDomainAge(email: string): number {
-  const domain = email.split('@')[1]
-  if (!domain) return 0
-  if (INSTITUTIONAL_TLDS.some(tld => domain.endsWith(tld))) return 3650
-  if (PERSONAL_EMAIL_DOMAINS.includes(domain)) return 7300
-  return 365
-}
-
 function generateRequestId(): string {
   return `TW-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`
 }
 
+function generateShareToken(): string {
+  return randomBytes(12).toString('base64url')
+}
+
 export async function POST(req: NextRequest) {
   const startTime = Date.now()
+  const cors = (res: NextResponse) => withCors(res, req)
+
+  const limit = rateLimit(req, { max: 30, windowMs: 60_000, bucket: 'verify' })
+  if (!limit.ok) return cors(limit.response)
+  const origin = checkOrigin(req)
+  if (!origin.ok) return cors(origin.response)
 
   try {
     const body = await req.json()
     const parsed = RequestSchema.safeParse(body)
     if (!parsed.success) {
-      return NextResponse.json(
+      return cors(NextResponse.json(
         { error: 'INVALID_INPUT', details: parsed.error.issues },
         { status: 400 }
-      )
+      ))
     }
 
     const input = parsed.data
     const emailType = detectEmailType(input.reviewer_email)
 
-    const [reviewerAuthors, authorAuthors, credentials, priorFraudFlags] = await Promise.all([
+    // Parallel: ORCID, OpenAlex (reviewer), OpenAlex (author), Postgres lookups,
+    // WHOIS, prior verification.
+    const orcidNorm = input.reviewer_orcid
+      ? normaliseOrcid(input.reviewer_orcid)
+      : null
+
+    const [
+      orcidProfile,
+      reviewerAuthors,
+      authorAuthors,
+      credentials,
+      priorFraudFlags,
+      domainAge,
+      previousVerification
+    ] = await Promise.all([
+      orcidNorm ? getOrcidProfile(orcidNorm) : Promise.resolve(null),
       searchAuthorByName(input.reviewer_name),
       searchAuthorByName(input.author_name),
       getCredentialsByEmail(input.reviewer_email),
-      getPriorFraudFlagCount(input.reviewer_email)
+      getPriorFraudFlagCount(input.reviewer_email),
+      getDomainAge(input.reviewer_email),
+      getPreviousVerification(input.reviewer_email)
     ])
 
     const reviewer = reviewerAuthors[0] || null
@@ -85,6 +122,9 @@ export async function POST(req: NextRequest) {
 
     let mutualCitations = { reviewerCitedAuthor: 0, authorCitedReviewer: 0 }
     let coauthorCount = 0
+    let retractedWorksCount = 0
+    let aiTextLikelihood = 0
+
     if (reviewer && author) {
       const [mc, cc] = await Promise.all([
         getMutualCitationCount(reviewer.id, author.id),
@@ -92,6 +132,15 @@ export async function POST(req: NextRequest) {
       ])
       mutualCitations = mc
       coauthorCount = cc
+    }
+
+    if (reviewer) {
+      // Pull recent works to count retractions and run tortured-phrase
+      // detection on the titles.
+      const works = await getAuthorPublications(reviewer.id, 20)
+      retractedWorksCount = works.filter((w: any) => w?.is_retracted === true).length
+      const titles = works.map((w: any) => w?.title || '').filter(Boolean)
+      aiTextLikelihood = detectAiText(titles).likelihood
     }
 
     let blockchainVerified = false
@@ -108,17 +157,14 @@ export async function POST(req: NextRequest) {
     const totalMutual =
       mutualCitations.reviewerCitedAuthor + mutualCitations.authorCitedReviewer
 
-    const prescreen = await callGroqPrescreen({
-      email: input.reviewer_email,
-      emailType,
-      emailDomainAgeDays: estimateEmailDomainAge(input.reviewer_email),
-      publicationCount: reviewer?.works_count || 0,
-      yearsActive: estimateYearsActive(reviewer),
-      fieldMatch,
-      mutualCitations: totalMutual,
-      coauthorCount,
-      credentialCount: credentials.length
-    })
+    // ORCID identity binding
+    const orcidVerification = orcidProfile
+      ? verifyOrcidBinding(orcidProfile, input.reviewer_email, input.reviewer_name)
+      : null
+    const orcidVerified = orcidVerification?.verified === true
+
+    // Retraction Watch hits
+    const retractionLookup = lookupRetractions(input.reviewer_name)
 
     const sameInstitution =
       !!input.author_institution &&
@@ -127,12 +173,24 @@ export async function POST(req: NextRequest) {
         .toLowerCase()
         .includes(input.author_institution.toLowerCase())
 
+    const prescreen = await callGroqPrescreen({
+      email: input.reviewer_email,
+      emailType,
+      emailDomainAgeDays: domainAge.ageDays || 0,
+      publicationCount: reviewer?.works_count || 0,
+      yearsActive: estimateYearsActive(reviewer),
+      fieldMatch,
+      mutualCitations: totalMutual,
+      coauthorCount,
+      credentialCount: credentials.length
+    })
+
     const scoring = calculateRiskScore({
       hasOpenAlexProfile: !!reviewer,
       publicationCount: reviewer?.works_count || 0,
       yearsActive: estimateYearsActive(reviewer),
       emailType,
-      emailDomainAgeDays: estimateEmailDomainAge(input.reviewer_email),
+      emailDomainAgeDays: domainAge.ageDays ?? 365,
       fieldMatchScore: fieldMatch ? 80 : 10,
       mutualCitationCount: totalMutual,
       coauthorCount,
@@ -140,16 +198,49 @@ export async function POST(req: NextRequest) {
       lastCollaborationYears: 5,
       credentialCount: credentials.length,
       priorFraudFlags,
-      reviewsOnlyForThisAuthor: false
+      reviewsOnlyForThisAuthor: false,
+      orcidVerified,
+      retractedWorksCount,
+      retractionWatchHits: retractionLookup.hits,
+      aiTextLikelihood
     })
 
+    const dataSourceTrace: DataSourceTrace = {
+      openalex_used: !!reviewer,
+      scholar_fallback_used:
+        !!reviewer && reviewer.id?.includes('semanticscholar.org'),
+      orcid_resolved: !!orcidProfile,
+      orcid_verified: orcidVerified,
+      whois_used: domainAge.source === 'whoisxmlapi',
+      retraction_watch_hits: retractionLookup.hits,
+      retracted_works_count: retractedWorksCount,
+      ai_text_likelihood: aiTextLikelihood,
+      prescreen_quick_flags: prescreen.quick_flags,
+      scorer_version: SCORER_VERSION
+    }
+
+    const factors: ScoringFactor[] = scoring.factors.map(f => ({
+      name: f.name,
+      description: f.description,
+      weight: f.weight,
+      score: f.score,
+      triggered: f.triggered
+    }))
+
+    const shareToken = generateShareToken()
+
+    // Cheap-exit branch
     if (
       scoring.total < CLEAR_THRESHOLD &&
       prescreen.pre_score < CLEAR_THRESHOLD &&
       !prescreen.needs_deep_analysis &&
-      prescreen.quick_flags.length === 0
+      prescreen.quick_flags.length === 0 &&
+      retractionLookup.hits === 0 &&
+      retractedWorksCount === 0
     ) {
-      const matched = reviewer ? extractFields(reviewer, 3) : []
+      const matched = reviewer
+        ? [extractPrimaryField(reviewer)].filter(Boolean)
+        : []
       const report: RiskReport = {
         risk_score: scoring.total,
         risk_level: scoring.level,
@@ -158,7 +249,7 @@ export async function POST(req: NextRequest) {
         flags: [],
         expertise_match: {
           score: fieldMatch ? 85 : 50,
-          matched_fields: matched.length > 0 ? matched : [extractPrimaryField(reviewer)],
+          matched_fields: matched,
           assessment: fieldMatch
             ? 'Field expertise consistent with claimed area.'
             : 'Field expertise partially matches claimed area.'
@@ -184,6 +275,13 @@ export async function POST(req: NextRequest) {
           credentials_found: credentials.length,
           blockchain_verified: blockchainVerified
         },
+        scoring_factors: factors,
+        prescreen_flags: prescreen.quick_flags,
+        data_source_trace: dataSourceTrace,
+        scorer_version: SCORER_VERSION,
+        share_token: shareToken,
+        previous_score: previousVerification?.risk_score ?? null,
+        previous_at: previousVerification?.created_at ?? null,
         processing_time_ms: Date.now() - startTime
       }
 
@@ -192,14 +290,16 @@ export async function POST(req: NextRequest) {
           email: input.reviewer_email,
           name: input.reviewer_name,
           openalex_id: reviewer.id,
+          orcid: orcidNorm || undefined,
           institution: reviewer.last_known_institution?.display_name,
           primary_field: extractPrimaryField(reviewer)
         })
       }
 
-      await logVerification({
+      const cheapId = await logVerification({
         reviewer_email: input.reviewer_email,
         reviewer_name: input.reviewer_name,
+        reviewer_orcid: orcidNorm,
         author_name: input.author_name,
         journal_id: input.journal_name,
         paper_title: input.paper_title,
@@ -209,10 +309,15 @@ export async function POST(req: NextRequest) {
         flags: [],
         claude_analysis: null,
         data_sources: result.data_sources,
+        factors,
+        prescreen_flags: prescreen.quick_flags,
+        scorer_version: SCORER_VERSION,
+        share_token: shareToken,
         processing_ms: result.processing_time_ms
       })
+      result.verification_id = cheapId
 
-      return NextResponse.json(result)
+      return cors(NextResponse.json(result))
     }
 
     const aiReport = await analyzeRisk(
@@ -245,6 +350,13 @@ export async function POST(req: NextRequest) {
         credentials_found: credentials.length,
         blockchain_verified: blockchainVerified
       },
+      scoring_factors: factors,
+      prescreen_flags: prescreen.quick_flags,
+      data_source_trace: dataSourceTrace,
+      scorer_version: SCORER_VERSION,
+      share_token: shareToken,
+      previous_score: previousVerification?.risk_score ?? null,
+      previous_at: previousVerification?.created_at ?? null,
       processing_time_ms: Date.now() - startTime
     }
 
@@ -253,14 +365,16 @@ export async function POST(req: NextRequest) {
         email: input.reviewer_email,
         name: input.reviewer_name,
         openalex_id: reviewer.id,
+        orcid: orcidNorm || undefined,
         institution: reviewer.last_known_institution?.display_name,
         primary_field: extractPrimaryField(reviewer)
       })
     }
 
-    await logVerification({
+    const deepId = await logVerification({
       reviewer_email: input.reviewer_email,
       reviewer_name: input.reviewer_name,
+      reviewer_orcid: orcidNorm,
       author_name: input.author_name,
       journal_id: input.journal_name,
       paper_title: input.paper_title,
@@ -270,15 +384,20 @@ export async function POST(req: NextRequest) {
       flags: aiReport.flags,
       claude_analysis: aiReport,
       data_sources: result.data_sources,
+      factors,
+      prescreen_flags: prescreen.quick_flags,
+      scorer_version: SCORER_VERSION,
+      share_token: shareToken,
       processing_ms: result.processing_time_ms
     })
+    result.verification_id = deepId
 
-    return NextResponse.json(result)
+    return cors(NextResponse.json(result))
   } catch (error) {
     console.error('[VERIFY] Error:', error)
-    return NextResponse.json(
+    return cors(NextResponse.json(
       { error: 'VERIFICATION_FAILED', message: 'Internal error during verification' },
       { status: 500 }
-    )
+    ))
   }
 }

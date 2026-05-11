@@ -69,3 +69,62 @@ CREATE INDEX IF NOT EXISTS idx_credentials_hash      ON credentials(content_hash
 CREATE INDEX IF NOT EXISTS idx_verifications_email   ON verifications(reviewer_email);
 CREATE INDEX IF NOT EXISTS idx_verifications_created ON verifications(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fraud_flags_email     ON fraud_flags(reviewer_email);
+
+-- =============================================
+-- v2 ADDITIONS
+-- =============================================
+
+ALTER TABLE reviewers       ADD COLUMN IF NOT EXISTS orcid_verified  BOOLEAN DEFAULT FALSE;
+ALTER TABLE reviewers       ADD COLUMN IF NOT EXISTS email_verified  BOOLEAN DEFAULT FALSE;
+
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS scorer_version       TEXT;
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS reviewer_orcid       TEXT;
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS factors              JSONB;
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS prescreen_flags      JSONB;
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS share_token          TEXT UNIQUE;
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS editor_decision      TEXT
+  CHECK (editor_decision IN ('INVITED','DISCLOSED','DECLINED') OR editor_decision IS NULL);
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS editor_decision_at   TIMESTAMPTZ;
+ALTER TABLE verifications   ADD COLUMN IF NOT EXISTS editor_decision_note TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_verifications_share   ON verifications(share_token);
+CREATE INDEX IF NOT EXISTS idx_verifications_orcid   ON verifications(reviewer_orcid);
+
+-- Human-readable username slug for /profile/<slug> URLs
+ALTER TABLE reviewers       ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE;
+CREATE INDEX IF NOT EXISTS idx_reviewers_slug ON reviewers(slug);
+CREATE INDEX IF NOT EXISTS idx_reviewers_name ON reviewers(LOWER(name));
+
+-- Backfill slugs for any existing reviewers
+DO $$
+DECLARE
+  rec RECORD;
+  base TEXT;
+  candidate TEXT;
+  n INT;
+BEGIN
+  FOR rec IN SELECT id, name FROM reviewers WHERE slug IS NULL LOOP
+    base := LOWER(REGEXP_REPLACE(rec.name, '[^a-zA-Z0-9]+', '-', 'g'));
+    base := TRIM(BOTH '-' FROM base);
+    IF base = '' THEN base := 'reviewer'; END IF;
+    candidate := base;
+    n := 1;
+    WHILE EXISTS (SELECT 1 FROM reviewers WHERE slug = candidate) LOOP
+      n := n + 1;
+      candidate := base || '-' || n::TEXT;
+    END LOOP;
+    UPDATE reviewers SET slug = candidate WHERE id = rec.id;
+  END LOOP;
+END $$;
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email       TEXT NOT NULL,
+  token       TEXT UNIQUE NOT NULL,
+  context     TEXT,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_email_verif_email ON email_verifications(email);
+CREATE INDEX IF NOT EXISTS idx_email_verif_token ON email_verifications(token);

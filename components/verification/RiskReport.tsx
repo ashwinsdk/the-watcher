@@ -1,21 +1,36 @@
 import type { VerificationResult } from '@/types'
 import { ScoreDisplay } from '@/components/verification/ScoreDisplay'
 import { FlagList } from '@/components/verification/FlagList'
+import { FactorBreakdown } from '@/components/verification/FactorBreakdown'
+import { QuickFlagList } from '@/components/verification/QuickFlagList'
+import { DataSourcesPanel } from '@/components/verification/DataSourcesPanel'
+import { DecisionCapture } from '@/components/verification/DecisionCapture'
+import { ScoreDelta } from '@/components/verification/ScoreDelta'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { StatusLine } from '@/components/ui/StatusLine'
 
 interface RiskReportProps {
   result: VerificationResult
 }
 
 export function RiskReport({ result }: RiskReportProps) {
-  const { report, data_sources } = result
+  const { report } = result
+  const shareUrl =
+    typeof window !== 'undefined' && result.share_token
+      ? `${window.location.origin}/share/${result.share_token}`
+      : null
 
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
           <ScoreDisplay score={report.risk_score} level={report.risk_level} />
+          <div className="mt-3">
+            <ScoreDelta
+              current={result.risk_score}
+              previous={result.previous_score ?? null}
+              previousAt={result.previous_at ?? null}
+            />
+          </div>
         </div>
         <div className="border-2 border-watcher-border bg-watcher-surface p-6">
           <div className="text-xs font-bold uppercase tracking-[0.15em] text-watcher-muted mb-4">
@@ -24,7 +39,9 @@ export function RiskReport({ result }: RiskReportProps) {
           <div className="font-mono text-2xl font-bold text-white mb-3 break-all">
             {report.recommendation}
           </div>
-          <div className="text-sm text-watcher-muted">{report.recommendation_reason}</div>
+          <div className="text-sm text-watcher-muted">
+            {report.recommendation_reason}
+          </div>
         </div>
       </div>
 
@@ -46,15 +63,34 @@ export function RiskReport({ result }: RiskReportProps) {
       </div>
 
       <div>
-        <SectionHeader index="B" subtitle={`${report.flags.length} flag(s) raised`}>
+        <SectionHeader index="B" subtitle={`${report.flags.length} flag(s) raised by analysis`}>
           DETECTED FLAGS
         </SectionHeader>
         <FlagList flags={report.flags} />
       </div>
 
+      {result.scoring_factors && result.scoring_factors.length > 0 && (
+        <div>
+          <SectionHeader index="C" subtitle="The deterministic algorithm. The LLM cannot lower these.">
+            FACTOR BREAKDOWN
+          </SectionHeader>
+          <FactorBreakdown
+            factors={result.scoring_factors}
+            scorerVersion={result.scorer_version}
+          />
+        </div>
+      )}
+
+      {result.prescreen_flags && result.prescreen_flags.length > 0 && (
+        <div>
+          <SectionHeader index="D">PRESCREEN GATE</SectionHeader>
+          <QuickFlagList flags={result.prescreen_flags} />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div>
-          <SectionHeader index="C">EXPERTISE MATCH</SectionHeader>
+          <SectionHeader index="E">EXPERTISE MATCH</SectionHeader>
           <div className="border-2 border-watcher-border bg-watcher-surface p-6">
             <div className="flex items-baseline gap-3 mb-3">
               <div className="font-mono text-4xl font-bold text-white">
@@ -79,7 +115,7 @@ export function RiskReport({ result }: RiskReportProps) {
         </div>
 
         <div>
-          <SectionHeader index="D">RELATIONSHIP ASSESSMENT</SectionHeader>
+          <SectionHeader index="F">RELATIONSHIP ASSESSMENT</SectionHeader>
           <div className="border-2 border-watcher-border bg-watcher-surface p-6">
             <div className="font-mono text-2xl font-bold text-white mb-3">
               {report.relationship_assessment.conflict_level}
@@ -91,38 +127,34 @@ export function RiskReport({ result }: RiskReportProps) {
         </div>
       </div>
 
-      <div>
-        <SectionHeader index="E" subtitle="Provenance of data used in this verification">
-          DATA SOURCES
-        </SectionHeader>
-        <div className="border-2 border-watcher-border bg-watcher-surface p-6 space-y-1">
-          <StatusLine
-            label="OPENALEX PROFILE"
-            value={data_sources.openalex_found ? 'FOUND' : 'NOT FOUND'}
-            status={data_sources.openalex_found ? 'ok' : 'warn'}
-          />
-          <StatusLine
-            label="CREDENTIALS ON FILE"
-            value={String(data_sources.credentials_found)}
-            status={data_sources.credentials_found > 0 ? 'ok' : 'idle'}
-          />
-          <StatusLine
-            label="BLOCKCHAIN VERIFIED"
-            value={data_sources.blockchain_verified ? 'CONFIRMED' : 'NONE'}
-            status={data_sources.blockchain_verified ? 'ok' : 'idle'}
-          />
-          <StatusLine
-            label="REQUEST ID"
-            value={result.request_id}
-            status="idle"
-          />
-          <StatusLine
-            label="PROCESSING TIME"
-            value={`${result.processing_time_ms} MS`}
-            status="idle"
-          />
+      {result.data_source_trace && (
+        <div>
+          <SectionHeader index="G" subtitle="Provenance and data quality of every signal">
+            DATA SOURCES
+          </SectionHeader>
+          <DataSourcesPanel trace={result.data_source_trace} />
         </div>
-      </div>
+      )}
+
+      {result.verification_id && (
+        <div>
+          <SectionHeader index="H" subtitle="Capture your decision. Builds the labelled dataset.">
+            EDITOR DECISION
+          </SectionHeader>
+          <DecisionCapture verificationId={result.verification_id} />
+        </div>
+      )}
+
+      {shareUrl && (
+        <div className="border-2 border-watcher-border bg-watcher-surface p-4 flex items-center gap-4 flex-wrap">
+          <span className="text-xs font-bold uppercase tracking-[0.15em] text-watcher-muted">
+            PUBLIC SHARE LINK (PII REDACTED)
+          </span>
+          <code className="font-mono text-xs text-watcher-low break-all">
+            {shareUrl}
+          </code>
+        </div>
+      )}
     </div>
   )
 }

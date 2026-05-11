@@ -130,9 +130,16 @@ export async function getTxStatus(txHash: string): Promise<TxStatus | null> {
 
     const confirmations = Math.max(0, currentBlock - receipt.blockNumber + 1)
     const success = receipt.status === 1
+    // Sepolia confirms every ~12s. We treat 3 confirmations as finalized for
+    // demo UX — beyond this depth re-orgs are negligibly rare. Tune via
+    // FINALITY_CONFIRMATIONS env var for production / mainnet (12 is typical).
+    const finalityThreshold = parseInt(
+      process.env.FINALITY_CONFIRMATIONS || '3',
+      10
+    )
     let stage: TxStage
     if (!success) stage = 'FAILED'
-    else if (confirmations >= 12) stage = 'FINALIZED'
+    else if (confirmations >= finalityThreshold) stage = 'FINALIZED'
     else if (confirmations >= 1) stage = 'CONFIRMED'
     else stage = 'INCLUDED'
 

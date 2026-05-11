@@ -46,7 +46,7 @@ export async function getAuthorPublications(
   limit = 20
 ): Promise<any[]> {
   const id = openalexId.replace('https://openalex.org/', '')
-  const url = `${OPENALEX_BASE_URL}/works?filter=author.id:${id}&per_page=${limit}&sort=publication_year:desc&select=id,title,publication_year,primary_topic,referenced_works,cited_by_count`
+  const url = `${OPENALEX_BASE_URL}/works?filter=author.id:${id}&per_page=${limit}&sort=publication_year:desc&select=id,title,publication_year,primary_topic,referenced_works,cited_by_count,is_retracted`
   const data = await fetchWithCache(url)
   return data?.results || []
 }
